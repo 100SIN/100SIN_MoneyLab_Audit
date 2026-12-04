@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: true
+          fetch-depth: 2
       - name: Install Korean glyph fonts and SVG renderer
         run: |
           sudo apt-get update -qq
@@ -37,6 +38,9 @@ jobs:
           folder=Path("INSTAGRAM_ASSETS/baeksin-thoughts")
           for svg in sorted(folder.glob("[0-9][0-9][0-9]-01.svg")):
               jpg=svg.with_suffix(".jpg")
+              changed=subprocess.run(["git","diff","--name-only","HEAD^","HEAD","--",str(svg)],capture_output=True,text=True,check=True).stdout.strip()
+              if jpg.exists() and not changed:
+                  continue
               with tempfile.NamedTemporaryFile(suffix=".png") as fp:
                   subprocess.run(["rsvg-convert","--width","1080","--height","1350","-o",fp.name,str(svg)],check=True)
                   im=Image.open(fp.name).convert("RGB")
@@ -55,3 +59,20 @@ jobs:
             git commit -m 'assets: render Korean-safe JPEG cards for scheduled publication'
             git push origin HEAD:main
           fi
+
+      - name: Verify anonymous public JPEG responses for latest six cards
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          failed=0
+          for jpg in $(find INSTAGRAM_ASSETS/baeksin-thoughts -maxdepth 1 -name '[0-9][0-9][0-9]-01.jpg' | sort | tail -6); do
+            url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${sha}/${jpg}"
+            tmp=$(mktemp)
+            result=$(curl --silent --show-error --location --retry 2 --retry-delay 2 --max-time 20 --output "$tmp" --write-out '%{http_code} %{content_type}' "$url") || result="000 request_failed"
+            expected=$(sha256sum "$jpg" | cut -d' ' -f1)
+            actual=$(sha256sum "$tmp" | cut -d' ' -f1)
+            printf 'PUBLIC_VERIFY %s %s SHA256_EXPECTED=%s SHA256_RECEIVED=%s URL=%s\n' "$jpg" "$result" "$expected" "$actual" "$url"
+            if [[ "$result" != "200 image/jpeg" || "$actual" != "$expected" ]]; then failed=1; fi
+            rm -f "$tmp"
+          done
+          exit "$failed"
