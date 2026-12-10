@@ -60,12 +60,12 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Verify anonymous public JPEG responses for latest six cards
+      - name: Verify anonymous public JPEG responses for earliest pending and latest eight cards
         run: |
           set -euo pipefail
           sha=$(git rev-parse HEAD)
           failed=0
-          for jpg in $(find INSTAGRAM_ASSETS/baeksin-thoughts -maxdepth 1 -name '[0-9][0-9][0-9]-01.jpg' | sort | tail -6); do
+          for jpg in $(find INSTAGRAM_ASSETS/baeksin-thoughts -maxdepth 1 -name '[0-9][0-9][0-9]-01.jpg' | sort | tail -8); do
             url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${sha}/${jpg}"
             tmp=$(mktemp)
             result=$(curl --silent --show-error --location --retry 2 --retry-delay 2 --max-time 20 --output "$tmp" --write-out '%{http_code} %{content_type}' "$url") || result="000 request_failed"
@@ -75,4 +75,26 @@ jobs:
             if [[ "$result" != "200 image/jpeg" || "$actual" != "$expected" ]]; then failed=1; fi
             rm -f "$tmp"
           done
+          # Recheck the exact previously handed-off URL for the oldest blocked card.
+          pinned="63e9f6dea1a623854560eebe9db2b60d8f1313e3"
+          jpg="INSTAGRAM_ASSETS/baeksin-thoughts/037-01.jpg"
+          url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${pinned}/${jpg}"
+          tmp=$(mktemp)
+          result=$(curl --silent --show-error --location --retry 2 --retry-delay 2 --max-time 20 --output "$tmp" --write-out '%{http_code} %{content_type}' "$url") || result="000 request_failed"
+          expected=$(sha256sum "$jpg" | cut -d' ' -f1)
+          actual=$(sha256sum "$tmp" | cut -d' ' -f1)
+          printf 'PINNED_VERIFY %s %s SHA256_EXPECTED=%s SHA256_RECEIVED=%s URL=%s\n' "$jpg" "$result" "$expected" "$actual" "$url"
+          if [[ "$result" != "200 image/jpeg" || "$actual" != "$expected" ]]; then failed=1; fi
+          rm -f "$tmp"
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          folder=Path("INSTAGRAM_ASSETS/baeksin-thoughts")
+          for jpg in sorted(folder.glob("[0-9][0-9][0-9]-01.jpg"))[-8:]:
+              with Image.open(jpg) as im:
+                  assert im.format == "JPEG" and im.size == (1080,1350) and im.mode == "RGB"
+                  im.verify()
+              assert 1000 < jpg.stat().st_size <= 8_000_000
+              print(f"FILE_VERIFY {jpg} JPEG 1080x1350 RGB {jpg.stat().st_size} bytes")
+          PY
           exit "$failed"
