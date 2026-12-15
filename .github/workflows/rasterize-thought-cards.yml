@@ -60,12 +60,12 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Verify anonymous public JPEG responses for earliest pending and latest nine cards
+      - name: Verify anonymous public JPEG responses for earliest pending and latest eleven cards
         run: |
           set -euo pipefail
           sha=$(git rev-parse HEAD)
           failed=0
-          for jpg in $(find INSTAGRAM_ASSETS/baeksin-thoughts -maxdepth 1 -name '[0-9][0-9][0-9]-01.jpg' | sort | tail -9); do
+          for jpg in $(find INSTAGRAM_ASSETS/baeksin-thoughts -maxdepth 1 -name '[0-9][0-9][0-9]-01.jpg' | sort | tail -11); do
             url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${sha}/${jpg}"
             tmp=$(mktemp)
             result=$(curl --silent --show-error --location --retry 2 --retry-delay 2 --max-time 20 --output "$tmp" --write-out '%{http_code} %{content_type}' "$url") || result="000 request_failed"
@@ -90,7 +90,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           folder=Path("INSTAGRAM_ASSETS/baeksin-thoughts")
-          for jpg in sorted(folder.glob("[0-9][0-9][0-9]-01.jpg"))[-9:]:
+          for jpg in sorted(folder.glob("[0-9][0-9][0-9]-01.jpg"))[-11:]:
               with Image.open(jpg) as im:
                   assert im.format == "JPEG" and im.size == (1080,1350) and im.mode == "RGB"
                   im.verify()
